@@ -1,0 +1,165 @@
+// ==UserScript==
+// @name         B站自动字幕（C切换 & 切P自动开）
+// @namespace    https://github.com/Apixus/bilibili-auto-subtitle
+// @version      1.2
+// @description  按 C 切换字幕开/关；切换分P时自动开启字幕；兼容B站新版播放器
+// @author       Apixus
+// @match        https://www.bilibili.com/video/*
+// @match        https://www.bilibili.com/list/*
+// @grant        none
+// @run-at       document-end
+// @license      MIT
+// @supportURL   https://github.com/Apixus/bilibili-auto-subtitle/issues
+// @updateURL    https://github.com/Apixus/bilibili-auto-subtitle/blob/main/bilibili-auto-subtitle.user.js
+// @downloadURL  https://github.com/Apixus/bilibili-auto-subtitle/blob/main/bilibili-auto-subtitle.user.js
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const KEY_CODE = 'KeyC';
+  const NEED_SHIFT = false;
+
+  /* 找字幕按钮：兼容新版/旧版/番剧页 */
+  function querySubtitleBtn() {
+    return document.querySelector(
+      [
+        '.bpx-player-ctrl-subtitle>button', // 新版 bpx
+        '.bpx-player-ctrl-btn[aria-label*="字幕"]',
+        '.bpx-player-ctrl-btn[aria-label*="CC"]',
+        '.squirtle-subtitle-wrap>button', // 番剧播放器
+        '.bpui-btn[title*="字幕"]', // 旧版
+      ].join(',')
+    );
+  }
+
+  /* 打开字幕菜单（若未展开则点击展开） */
+  function openSubtitleMenu() {
+    const menuWrap = document.querySelector('.bpx-player-ctrl-subtitle');
+    if (!menuWrap) return false;
+
+    const panel = document.querySelector('.bpx-player-ctrl-subtitle-box');
+    const opened = panel && panel.style.display !== 'none';
+    if (!opened) menuWrap.click();
+    return true;
+  }
+
+  /* 判断字幕是否开启：新版常见激活类 bpx-state-active */
+  function getActiveLangItem() {
+    return document.querySelector(
+      [
+        '.bpx-player-ctrl-subtitle-language-item.bpx-state-active',
+        '.bpx-player-ctrl-subtitle-language-item.is-active',
+        '.bpx-player-ctrl-subtitle-language-item.active',
+        '.bpx-player-ctrl-subtitle-language-item[aria-checked="true"]',
+        '.bpx-player-ctrl-subtitle-language-item[aria-selected="true"]',
+      ].join(',')
+    );
+  }
+
+  /* 关闭字幕按钮（新版常见） */
+  function getCloseSwitch() {
+    return document.querySelector(
+      '.bpx-player-ctrl-subtitle-close-switch[data-action="close"]'
+    );
+  }
+
+  /* 开启字幕：优先 ai-zh，否则第一个可用语言 */
+  function turnSubtitleOn() {
+    const ok = openSubtitleMenu();
+    if (!ok) {
+      console.warn('[B站自动字幕] 未找到字幕菜单按钮');
+      return;
+    }
+
+    setTimeout(() => {
+      // 已经开着就不重复点
+      if (getActiveLangItem()) {
+        // console.log('[B站自动字幕] 已是开启状态');
+        return;
+      }
+
+      const chineseAi = document.querySelector(
+        '.bpx-player-ctrl-subtitle-language-item[data-lan="ai-zh"]'
+      );
+      const firstLang = document.querySelector(
+        '.bpx-player-ctrl-subtitle-language-item[data-lan]'
+      );
+
+      if (chineseAi) {
+        chineseAi.click();
+        console.log('[B站自动字幕] 已开启（ai-zh）');
+      } else if (firstLang) {
+        firstLang.click();
+        console.log('[B站自动字幕] 已开启（第一个可用语言）');
+      } else {
+        console.warn('[B站自动字幕] 未找到可开启的字幕语言选项');
+      }
+    }, 150);
+  }
+
+  /* 关闭字幕：优先点“关闭开关” */
+  function turnSubtitleOff() {
+    const ok = openSubtitleMenu();
+    if (!ok) {
+      console.warn('[B站自动字幕] 未找到字幕菜单按钮');
+      return;
+    }
+
+    setTimeout(() => {
+      const active = getActiveLangItem();
+      const closeBtn = getCloseSwitch();
+
+      if (active && closeBtn) {
+        closeBtn.click();
+        console.log('[B站自动字幕] 字幕已关闭');
+        return;
+      }
+
+      // 退化：若找不到关闭开关，尝试点字幕按钮（部分版本是 toggle）
+      const btn = querySubtitleBtn();
+      if (btn) {
+        btn.click();
+        console.log('[B站自动字幕] 未找到关闭开关，已尝试点击字幕按钮关闭');
+      } else {
+        console.warn('[B站自动字幕] 无法关闭：未找到关闭开关/字幕按钮');
+      }
+    }, 150);
+  }
+
+  /* 切换字幕：按 C 开/关切换 */
+  function toggleSubtitle() {
+    const ok = openSubtitleMenu();
+    if (!ok) {
+      console.warn('[B站自动字幕] 未找到字幕菜单按钮');
+      return;
+    }
+
+    setTimeout(() => {
+      if (getActiveLangItem()) turnSubtitleOff();
+      else turnSubtitleOn();
+    }, 80);
+  }
+
+  /* 1) 快捷键：按 C 切换 */
+  document.addEventListener('keydown', e => {
+    const tag = document.activeElement && document.activeElement.tagName;
+    const inInput = tag && /INPUT|TEXTAREA/.test(tag);
+    if (!inInput && e.code === KEY_CODE && e.shiftKey === NEED_SHIFT && !e.repeat) {
+      toggleSubtitle();
+    }
+  });
+
+  /* 2) 切 P 自动开字幕（强制开启） */
+  let lastP = new URLSearchParams(location.search).get('p');
+  setInterval(() => {
+    const nowP = new URLSearchParams(location.search).get('p');
+    if (nowP !== lastP) {
+      lastP = nowP;
+      setTimeout(turnSubtitleOn, 1500);
+    }
+  }, 1000);
+
+  /* 3) 首次进入页面自动开（强制开启） */
+  window.addEventListener('load', () => setTimeout(turnSubtitleOn, 3000));
+})();
